@@ -33,8 +33,10 @@ python3 bin/k2h_terminal_bench.py --check     # or: --dry-run
 
 `--check` reports missing prerequisites and exits 2; `--dry-run` prints the
 same checks plus the planned commands and exits 0, even if tools are missing.
-Live runs perform the same preflight (including a server health probe) before
-doing any work.
+Live runs perform the same preflight before doing any work; the server health
+probe requires an unambiguous `ok` status (for example `{"status":"ok"}` or
+plain `ok`), so a response such as `{"status":"not ok"}` is reported as a
+preflight failure instead of being mistaken for a healthy server.
 
 Machine-specific defaults are overridable with environment variables rather
 than by editing the scripts: `K2H_PORT`, `K2H_HOST`, `K2H_HEALTH_HOST`,

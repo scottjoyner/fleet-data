@@ -28,6 +28,7 @@ installed, downloaded, or started by --check / --dry-run.
 """
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -222,6 +223,36 @@ def container_base_url(server_url: str, host_ip: str) -> str:
     return f"http://{host_ip}:{port}/v1"
 
 
+def health_response_is_ok(body: str) -> bool:
+    """Recognize an unambiguous healthy /health response (pure).
+
+    A substring check would treat ``{"status": "not ok"}`` and ``broken`` as
+    healthy, allowing a live run to proceed against a failing server. Accept
+    JSON ``status``/``ok`` fields or a standalone text ``ok`` only.
+    """
+    text = body.strip().lower()
+    if not text:
+        return False
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        if re.search(r"\bnot\s+ok\b", text):
+            return False
+        return bool(re.search(r"\bok\b", text))
+    if isinstance(payload, dict):
+        status = payload.get("status")
+        if isinstance(status, str):
+            return status.strip().lower() == "ok"
+        if "ok" in payload:
+            return payload["ok"] is True
+        return False
+    if isinstance(payload, bool):
+        return payload
+    if isinstance(payload, str):
+        return payload.strip().lower() == "ok"
+    return False
+
+
 def check_server(base_url: str, open_url=None, timeout: float = 5.0) -> CheckResult:
     """Probe llama-server /health. `open_url` is injectable for tests."""
     opener = urllib.request.urlopen if open_url is None else open_url
@@ -240,7 +271,7 @@ def check_server(base_url: str, open_url=None, timeout: float = 5.0) -> CheckRes
         return CheckResult("llama-server", False, f"{hint}: HTTP {exc.code}")
     except Exception as exc:
         return CheckResult("llama-server", False, f"{hint}: {exc}")
-    if "ok" not in body:
+    if not health_response_is_ok(body):
         return CheckResult("llama-server", False,
                            f"{hint}: /health returned an unexpected response: {body[:120]!r}")
     return CheckResult("llama-server", True, f"reachable at {address}")

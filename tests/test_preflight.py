@@ -133,6 +133,26 @@ class BenchmarkPreflightTests(unittest.TestCase):
                                      open_url=lambda url, timeout: FakeResponse("garbage"))
         self.assertFalse(unexpected.ok)
 
+    def test_health_response_parser_rejects_substring_false_positives(self):
+        for body in ('{"status":"ok"}', '{"status":"ok","model":"k2"}',
+                     '{"ok":true}', 'OK', 'status: ok'):
+            with self.subTest(body=body, expected=True):
+                self.assertTrue(bm.health_response_is_ok(body))
+        for body in ('{"status":"not ok"}', 'not ok', 'broken',
+                     '{"status":"loading"}', '{"error":"no ok here"}',
+                     '{"ok":true,"status":"loading"}', "", "   "):
+            with self.subTest(body=body, expected=False):
+                self.assertFalse(bm.health_response_is_ok(body))
+
+    def test_health_check_rejects_not_ok_status(self):
+        result = bm.check_server(
+            "http://localhost:8888",
+            open_url=lambda url, timeout: FakeResponse('{"status":"not ok"}'),
+        )
+        self.assertFalse(result.ok)
+        self.assertIn("unexpected response", result.message)
+        self.assertIn("bin/k2h-bench.sh start", result.message)
+
     def test_dry_run_plan_is_offline_and_describes_urls(self):
         plan = bm.build_dry_run_plan(bm.CliConfig(), "http://localhost:8888")
         self.assertEqual(plan["chat_url"], "http://localhost:8888/v1/chat/completions")
@@ -264,6 +284,21 @@ class TerminalPreflightTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertIn("llama-server not reachable at 127.0.0.1:8888", result.message)
         self.assertIn("bin/k2h-bench.sh start", result.message)
+
+    def test_health_response_parser_rejects_substring_false_positives(self):
+        self.assertTrue(tb.health_response_is_ok('{"status":"ok"}'))
+        self.assertTrue(tb.health_response_is_ok("OK"))
+        for body in ('{"status":"not ok"}', "not ok", "broken", '{"status":"loading"}'):
+            with self.subTest(body=body):
+                self.assertFalse(tb.health_response_is_ok(body))
+
+    def test_health_check_rejects_not_ok_status(self):
+        result = tb.check_server(
+            "http://127.0.0.1:8888",
+            open_url=lambda url, timeout: FakeResponse('{"status":"not ok"}'),
+        )
+        self.assertFalse(result.ok)
+        self.assertIn("unexpected response", result.message)
 
     def test_dry_run_plan_lists_commands_without_running_them(self):
         plan = tb.build_dry_run_plan(self.config(), "http://172.17.0.1:8888/v1")

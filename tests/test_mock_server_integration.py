@@ -196,6 +196,21 @@ class MockHealthCheckTests(unittest.TestCase):
         self.assertIn("bin/k2h-bench.sh start", result.message)
         self.assertIn("K2H_SERVER_URL", result.message)
 
+    def test_false_positive_health_body_is_rejected_by_both_harnesses(self):
+        for module in (bm, tb):
+            with self.subTest(module=module.__name__), \
+                 MockLlamaServer(health_body='{"status":"not ok"}') as server:
+                result = module.check_server(server.base_url, timeout=2)
+            self.assertFalse(result.ok)
+            self.assertIn("unexpected response", result.message)
+            self.assertIn("bin/k2h-bench.sh start", result.message)
+
+    def test_plain_text_ok_health_body_is_accepted(self):
+        with MockLlamaServer(health_body="OK\n") as server:
+            result = bm.check_server(server.base_url, timeout=2)
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(server.state.paths, ["/health"])
+
     def test_http_error_from_health_is_actionable_failure(self):
         for module in (bm, tb):
             with self.subTest(module=module.__name__), MockLlamaServer(health_status=503) as server:
