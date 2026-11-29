@@ -93,6 +93,34 @@ class BenchmarkPreflightTests(unittest.TestCase):
         self.assertIn("http://", bm.validate_base_url("ftp://host") or "")
         self.assertIsNone(bm.validate_base_url("http://localhost:8888"))
 
+    def test_conflicting_server_config_precedence(self):
+        """Port < K2H_SERVER_URL < --url, verified through public preflight.
+
+        Pure test: all config/env values are injected, no network/filesystem.
+        """
+        env = {"K2H_SERVER_URL": "http://env-host:9001/"}
+
+        def url_message(config, environ):
+            checks = bm.preflight_config(config, env=environ)
+            message = next(c.message for c in checks if c.name == "server URL")
+            self.assertTrue(next(c.ok for c in checks if c.name == "server URL"), message)
+            return message
+
+        # No URL override: the port supplies the URL.
+        self.assertIn("http://localhost:1234",
+                      url_message(bm.CliConfig(port=1234), {}))
+
+        # K2H_SERVER_URL wins over the port setting.
+        message = url_message(bm.CliConfig(port=1234), env)
+        self.assertIn("http://env-host:9001", message)
+        self.assertNotIn("localhost:1234", message)
+
+        # --url wins over both K2H_SERVER_URL and the port setting.
+        message = url_message(bm.CliConfig(port=1234, url="http://cli-host:9002/"), env)
+        self.assertIn("http://cli-host:9002", message)
+        self.assertNotIn("env-host", message)
+        self.assertNotIn("localhost:1234", message)
+
     def test_config_preflight_is_all_ok_with_defaults(self):
         checks = bm.preflight_config(bm.CliConfig(), env={})
         self.assertEqual([c.name for c in checks],
