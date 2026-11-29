@@ -50,6 +50,19 @@ python3 -m py_compile bin/k2h_benchmark.py bin/k2h_terminal_bench.py tests/test_
 python3 -m unittest discover -s tests
 ```
 
+## Validating committed MCP fixtures
+
+Before benchmarking, validate the committed graph/sensing MCP tool fixtures with
+the offline smoke check in the `agent-harness` repository:
+
+```sh
+python -m agent_harness.mcp_smoke
+```
+
+See `docs/MCP-SMOKE.md` in `agent-harness` for the fixture format and options.
+This check only compares a committed `tools/list` document with a local fixture;
+it makes no network or model calls and does **not** recover live `x1-370` state.
+
 ## Repository links
 
 - [Browse the default-branch files](https://github.com/scottjoyner/fleet-data/tree/main)
