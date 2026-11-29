@@ -169,6 +169,67 @@ class BenchmarkMainTests(unittest.TestCase):
             self.assertEqual(bm.main(["--port", "nope"]), 2)
 
 
+class BenchmarkEnvOverrideTests(unittest.TestCase):
+    """K2H_PORT / K2H_SERVER_URL precedence and check/dry-run exit codes."""
+
+    def test_port_precedence_cli_over_env_over_default(self):
+        self.assertEqual(bm.parse_args([], env={}).port, bm.DEFAULT_PORT)
+        self.assertEqual(bm.parse_args([], env={"K2H_PORT": "1234"}).port, 1234)
+        self.assertEqual(bm.parse_args(["7777"], env={"K2H_PORT": "1234"}).port, 7777)
+        self.assertEqual(bm.parse_args(["--port", "9999"],
+                                       env={"K2H_PORT": "1234"}).port, 9999)
+        self.assertEqual(bm.parse_args(["--port=65535"],
+                                       env={"K2H_PORT": "1234"}).port, 65535)
+
+    def test_invalid_env_port_is_actionable(self):
+        for value in ("abc", "70000", "0"):
+            with self.subTest(value=value), self.assertRaises(ValueError) as ctx:
+                bm.parse_args([], env={"K2H_PORT": value})
+            self.assertIn("invalid port", str(ctx.exception))
+            self.assertIn("K2H_PORT", str(ctx.exception))
+
+    def test_check_and_dry_run_use_env_port_without_network(self):
+        with mock.patch.dict(os.environ, {"K2H_PORT": "4321"}, clear=True), \
+             mock.patch.object(bm.urllib.request, "urlopen",
+                               side_effect=AssertionError("network call in check mode")):
+            check_out = io.StringIO()
+            with contextlib.redirect_stdout(check_out):
+                self.assertEqual(bm.main(["--check"]), 0)
+            self.assertIn("using port 4321", check_out.getvalue())
+            self.assertIn("http://localhost:4321", check_out.getvalue())
+
+            dry_out = io.StringIO()
+            with contextlib.redirect_stdout(dry_out):
+                self.assertEqual(bm.main(["--dry-run"]), 0)
+        text = dry_out.getvalue()
+        plan = json.JSONDecoder().raw_decode(text[text.index("{"):])[0]
+        self.assertEqual(plan["server_base_url"], "http://localhost:4321")
+        self.assertEqual(plan["chat_url"], "http://localhost:4321/v1/chat/completions")
+
+    def test_server_url_env_wins_over_env_port_and_cli_url_wins_over_both(self):
+        with mock.patch.dict(os.environ, {"K2H_PORT": "1234",
+                                          "K2H_SERVER_URL": "http://gpu:9999/"}, clear=True), \
+             mock.patch.object(bm.urllib.request, "urlopen",
+                               side_effect=AssertionError("network call in dry-run")):
+            outputs = []
+            for argv in (["--dry-run"], ["--dry-run", "--url", "http://cli:1/"]):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(bm.main(argv), 0)
+                outputs.append(out.getvalue())
+        plans = [json.JSONDecoder().raw_decode(t[t.index("{"):])[0] for t in outputs]
+        self.assertEqual(plans[0]["server_base_url"], "http://gpu:9999")
+        self.assertEqual(plans[1]["server_base_url"], "http://cli:1")
+
+    def test_bad_env_port_fails_check_with_exit_code_two(self):
+        with mock.patch.dict(os.environ, {"K2H_PORT": "not-a-port"}, clear=True):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(bm.main(["--check"]), 2)
+            self.assertIn("K2H_PORT", err.getvalue())
+            self.assertIn("invalid port", err.getvalue())
+
+
 class TerminalParseArgsTests(unittest.TestCase):
     def test_legacy_positional_arguments_still_work(self):
         config = tb.parse_args(["hard", "3", "my-model"])

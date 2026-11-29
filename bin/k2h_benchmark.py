@@ -13,7 +13,11 @@ Usage:
     python3 k2h_benchmark.py --dry-run        # show the plan, no requests/files
 
 Environment:
+    K2H_PORT         Port for the default server URL (default: 8888)
     K2H_SERVER_URL   Base URL of llama-server (default: http://localhost:<port>)
+
+CLI values take precedence over environment variables. K2H_SERVER_URL wins
+over the port for the server URL, just like --url does.
 
 Exits 2 on failed preflight (with an actionable message) instead of producing
 a suite full of connection errors.
@@ -32,6 +36,7 @@ from datetime import datetime
 
 DEFAULT_PORT = 8888
 DEFAULT_MODEL_NAME = "k2-horizon"
+PORT_ENV = "K2H_PORT"
 SERVER_URL_ENV = "K2H_SERVER_URL"
 
 USAGE = (
@@ -99,8 +104,13 @@ def validate_base_url(url: str) -> Optional[str]:
     return None
 
 
-def parse_args(argv: List[str]) -> CliConfig:
-    """Parse CLI arguments without touching the network or filesystem (pure)."""
+def parse_args(argv: List[str], env: Optional[Dict[str, str]] = None) -> CliConfig:
+    """Parse CLI arguments without touching the network or filesystem (pure).
+
+    Port precedence: CLI value > ``K2H_PORT`` > DEFAULT_PORT. Pass ``env``
+    explicitly to keep the resolution deterministic in tests.
+    """
+    environ = os.environ if env is None else env
     port = None
     model_name = None
     url = None
@@ -151,10 +161,21 @@ def parse_args(argv: List[str]) -> CliConfig:
         else:
             raise ValueError(f"unexpected argument: {arg!r}")
         i += 1
+    from_env = False
+    if port is None:
+        env_port = environ.get(PORT_ENV)
+        if env_port is not None:
+            from_env = True
+            try:
+                port = int(env_port)
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"invalid port from {PORT_ENV}: {env_port!r} (expected an integer)")
     effective_port = DEFAULT_PORT if port is None else port
     port_error = validate_port(effective_port)
     if port_error:
-        raise ValueError(f"invalid port: {port_error}")
+        source = f" from {PORT_ENV}" if from_env else ""
+        raise ValueError(f"invalid port{source}: {port_error}")
     return CliConfig(
         port=effective_port,
         model_name=model_name or DEFAULT_MODEL_NAME,
@@ -464,8 +485,9 @@ def print_results(suite: BenchmarkSuite):
 
 def main(argv: Optional[List[str]] = None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
+    env = os.environ
     try:
-        config = parse_args(argv)
+        config = parse_args(argv, env)
     except ValueError as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         print(USAGE, file=sys.stderr)
@@ -474,8 +496,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(USAGE)
         return 0
 
-    base_url = resolve_base_url(config.port, config.url)
-    checks = preflight_config(config)
+    base_url = resolve_base_url(config.port, config.url, env)
+    checks = preflight_config(config, env)
     if config.check or config.dry_run:
         print("K2-Horizon benchmark preflight (no external services used)")
         print(format_checks(checks))
