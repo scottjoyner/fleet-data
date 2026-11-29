@@ -164,6 +164,25 @@ class BenchmarkMainTests(unittest.TestCase):
                 self.assertEqual(bm.main([]), 2)
             self.assertEqual(list(Path(tmpdir).glob("*.json")), [])
 
+    def test_unreachable_server_gates_mcp_style_tool_calls(self):
+        """Document the prerequisite boundary for external tool-callers.
+
+        SensorGraph/MCP-style clients only issue tool calls against this
+        harness after the server URL has been proven reachable. This test
+        pins that gate at the unit level: with an unreachable URL, main()
+        aborts before the runner (the source of downstream tool calls) is
+        even constructed. No MCP/SensorGraph code or network is required.
+        """
+        down = bm.CheckResult("llama-server", False,
+                              "llama-server not reachable at localhost:8888")
+        with mock.patch.object(bm, "check_server", return_value=down), \
+             mock.patch.object(bm, "K2HBenchmarkRunner") as runner_cls:
+            with contextlib.redirect_stdout(io.StringIO()), \
+                 contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(bm.main([]), 2)
+        runner_cls.assert_not_called()
+        self.assertIn("Preflight failed", err.getvalue())
+
     def test_parse_error_exit_code(self):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(bm.main(["--port", "nope"]), 2)
