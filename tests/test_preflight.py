@@ -257,6 +257,26 @@ class TerminalPreflightTests(unittest.TestCase):
         self.assertIn("n_tasks must be a positive integer", messages)
         self.assertIn("server URL must start with http://", messages)
 
+    def test_env_overrides_flow_into_preflight_and_container_url(self):
+        env = {
+            "K2H_TB_DIR": "/env/tb",
+            "K2H_TB_BIN": "/env/tb-bin/tb",
+            "K2H_HOST_IP": "10.1.2.3",
+        }
+        config = tb.resolve_config(tb.parse_args([]), env)
+        self.assertEqual((config.tb_dir, config.tb_bin, config.host_ip),
+                         ("/env/tb", "/env/tb-bin/tb", "10.1.2.3"))
+        self.assertEqual(tb.container_base_url(config.server_url, config.host_ip),
+                         "http://10.1.2.3:8888/v1")
+        checks = tb.preflight_config(
+            config, exists=lambda path: False,
+            find_bin=lambda name: "/usr/bin/" + name
+            if name in ("node", "docker") else None,
+        )
+        messages = "\n".join(c.message for c in tb.fatal_checks(checks))
+        self.assertIn("terminal-bench directory not found: /env/tb", messages)
+        self.assertIn("tb CLI not found: /env/tb-bin/tb", messages)
+
     def test_server_check_message(self):
         def unreachable(url, timeout):
             raise OSError("refused")
