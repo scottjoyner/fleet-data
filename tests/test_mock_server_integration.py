@@ -245,6 +245,17 @@ class BenchmarkMockRunTests(unittest.TestCase):
         self.assertEqual(result.output, "")
         self.assertIn("500", result.error)
 
+    def test_chat_error_payload_in_ok_response_yields_failed_result(self):
+        # An HTTP 200 carrying an application-level error must not be treated
+        # as a successful completion; the 500 case below never parses the body.
+        with MockLlamaServer(chat_body={"error": "model overloaded"}) as server:
+            runner = bm.K2HBenchmarkRunner(0, "k2-horizon", base_url=server.base_url)
+            result = runner.run_task({"name": "canned", "prompt": "hello"}, "reasoning")
+        self.assertFalse(result.success)
+        self.assertEqual(result.error, "model overloaded")
+        self.assertEqual((result.tokens, result.output), (0, ""))
+        self.assertEqual(server.state.paths, ["/v1/chat/completions"])
+
     def test_full_main_run_writes_parseable_results(self):
         with MockLlamaServer() as server, tempfile.TemporaryDirectory() as tmpdir:
             old_cwd = os.getcwd()
