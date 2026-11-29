@@ -383,5 +383,43 @@ class JsonValidationTests(unittest.TestCase):
                     json.load(handle)
 
 
+class TrackedArtifactGuardTests(unittest.TestCase):
+    def setUp(self):
+        self.guard = load_module("check_tracked_artifacts",
+                                 BIN / "check_tracked_artifacts.py")
+
+    def run_with(self, stdout=b"", returncode=0, stderr=b""):
+        result = subprocess.CompletedProcess(["git", "ls-files"], returncode,
+                                             stdout=stdout, stderr=stderr)
+        return lambda *args, **kwargs: result
+
+    def test_only_bytecode_paths_are_reported(self):
+        stdout = b"bin/k2h_benchmark.py\0bin/a.pyc\0bin/__pycache__/b.py\0README.md\0"
+        self.assertEqual(
+            self.guard.tracked_bytecode(run=self.run_with(stdout)),
+            ["bin/__pycache__/b.py", "bin/a.pyc"],
+        )
+
+    def test_real_repository_index_has_no_tracked_bytecode(self):
+        self.assertEqual(
+            self.guard.tracked_bytecode(run=lambda *a, **k: subprocess.run(
+                ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True)),
+            [],
+        )
+
+    def test_main_exit_codes(self):
+        with mock.patch.object(self.guard, "tracked_bytecode", return_value=[]), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.guard.main(), 0)
+        with mock.patch.object(self.guard, "tracked_bytecode",
+                               return_value=["bin/stale.pyc"]), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.guard.main(), 1)
+        with mock.patch.object(self.guard, "tracked_bytecode",
+                               side_effect=RuntimeError("no git")), \
+             contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.guard.main(), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

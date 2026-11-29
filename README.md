@@ -46,7 +46,9 @@ than by editing the scripts: `K2H_PORT`, `K2H_HOST`, `K2H_HEALTH_HOST`,
 Run the offline tests with:
 
 ```sh
-python3 -m py_compile bin/k2h_benchmark.py bin/k2h_terminal_bench.py tests/test_preflight.py
+python3 -m py_compile bin/k2h_benchmark.py bin/k2h_terminal_bench.py \
+  bin/check_tracked_artifacts.py tests/test_preflight.py
+python3 bin/check_tracked_artifacts.py
 python3 -m unittest discover -s tests
 ```
 
